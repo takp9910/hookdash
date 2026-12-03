@@ -98,11 +98,11 @@ static class Program
 
     static void Main()
     {
-        // Правильная инициализация фуллскрина
         SetConfigFlags(ConfigFlags.ResizableWindow);
-        if (isFullscreen) SetConfigFlags(ConfigFlags.FullscreenMode);
-        
         InitWindow(InitialW, InitialH, "Hook Jump — DDNet Style");
+
+        // Полный экран без смены разрешения монитора
+        if (isFullscreen) ToggleBorderlessWindowed();
         
         // ФИКС: Отключаем закрытие игры по ESC (теперь ESC только открывает меню)
         SetExitKey(KeyboardKey.Null);
@@ -123,11 +123,7 @@ static class Program
             menuBgTime += frameTime;
 
             // Глобальный фуллскрин
-            if (IsKeyPressed(KeyboardKey.F11))
-            {
-                ToggleFullscreen();
-                isFullscreen = !isFullscreen;
-            }
+            if (IsKeyPressed(KeyboardKey.F11)) SwitchFullscreen();
 
             switch (currentScreen)
             {
@@ -154,12 +150,8 @@ static class Program
                     if (GetMouseWheelMove() > 0) currState.CurrentWeapon = WeaponType.Hammer;
                     if (GetMouseWheelMove() < 0) currState.CurrentWeapon = WeaponType.Gun;
 
-                    // Открытие меню паузы
-                    if (IsKeyPressed(KeyboardKey.Escape)) 
-                    { 
-                        currentScreen = GameScreen.Paused; 
-                        continue; 
-                    }
+                    // Открытие меню паузы (без continue, чтобы кадр отрисовался и ввод обновился)
+                    if (IsKeyPressed(KeyboardKey.Escape)) currentScreen = GameScreen.Paused;
                     
                     if (IsKeyPressed(KeyboardKey.R)) { Respawn(ref currState); accumulator = 0; }
 
@@ -205,6 +197,12 @@ static class Program
         CloseWindow();
     }
 
+    static void SwitchFullscreen()
+    {
+        ToggleBorderlessWindowed();
+        isFullscreen = !isFullscreen;
+    }
+
     // ─── СТИЛЬ DDNET ДЛЯ МЕНЮ ПАУЗЫ ───
     static int UpdateDdnetPauseMenu()
     {
@@ -225,12 +223,12 @@ static class Program
 
         // Верхняя панель
         DrawRectangle(0, 0, screenW, 40, new Color(40, 40, 45, 255));
-        DrawTextEx(gameFont, "Игра", new Vector2(20, 10), 20f, 1f, Color.White);
-        DrawTextEx(gameFont, "Игроки", new Vector2(100, 10), 20f, 1f, new Color(180, 180, 180, 255));
-        DrawTextEx(gameFont, "Информация", new Vector2(220, 10), 20f, 1f, new Color(180, 180, 180, 255));
-        DrawTextEx(gameFont, "Настройки", new Vector2(380, 10), 20f, 1f, new Color(180, 180, 180, 255));
+        DrawTextEx(gameFont, Ui("Игра", "Game"), new Vector2(20, 10), 20f, 1f, Color.White);
+        DrawTextEx(gameFont, Ui("Игроки", "Players"), new Vector2(100, 10), 20f, 1f, new Color(180, 180, 180, 255));
+        DrawTextEx(gameFont, Ui("Информация", "Info"), new Vector2(220, 10), 20f, 1f, new Color(180, 180, 180, 255));
+        DrawTextEx(gameFont, Ui("Настройки", "Settings"), new Vector2(380, 10), 20f, 1f, new Color(180, 180, 180, 255));
         
-        string timeStr = "06:16:05";
+        string timeStr = DateTime.Now.ToString("HH:mm:ss");
         Vector2 timeSize = MeasureTextEx(gameFont, timeStr, 20f, 1f);
         DrawTextEx(gameFont, timeStr, new Vector2(screenW - timeSize.X - 60, 10), 20f, 1f, new Color(200, 200, 200, 255));
 
@@ -356,11 +354,7 @@ static class Program
 
         string fsText = isFullscreen ? Ui("ПОЛНЫЙ ЭКРАН: ВКЛ", "FULLSCREEN: ON") : Ui("ПОЛНЫЙ ЭКРАН: ВЫКЛ", "FULLSCREEN: OFF");
         Rectangle fsBtn = new(cx - 150, cy - 60, 300, 50);
-        if (DrawButton(fsBtn, fsText, new Color(80, 80, 120, 255), new Color(100, 100, 160, 255), 20f))
-        {
-            ToggleFullscreen();
-            isFullscreen = !isFullscreen;
-        }
+        if (DrawButton(fsBtn, fsText, new Color(80, 80, 120, 255), new Color(100, 100, 160, 255), 20f)) SwitchFullscreen();
 
         Rectangle backBtn = new(cx - 150, cy + 50, 300, 50);
         int result = 0;
@@ -371,7 +365,7 @@ static class Program
     }
 
     // ─── ЛОГИКА ───
-    static void Shoot(GameState state, Vector2 mouseWorld)
+    static void Shoot(ref GameState state, Vector2 mouseWorld)
     {
         Vector2 center = state.PlayerPos + new Vector2(PlayerW / 2, PlayerH / 2);
         Vector2 dir = mouseWorld - center;
@@ -421,7 +415,7 @@ static class Program
 
         if (attack && state.AttackTimer <= 0)
         {
-            if (state.CurrentWeapon == WeaponType.Gun) Shoot(state, mouseWorld);
+            if (state.CurrentWeapon == WeaponType.Gun) Shoot(ref state, mouseWorld);
             else if (state.CurrentWeapon == WeaponType.Hammer) SwingHammer(ref state, mouseWorld);
         }
         if (state.LaserActive && state.AttackTimer <= 0) state.LaserActive = false;
@@ -542,8 +536,11 @@ static class Program
             if (!exists) blocks.Add(new Block { X = snapX, Y = snapY, W = GridSize, H = GridSize, Type = SOLID });
         }
 
+        // Удаляет любой твёрдый блок под курсором (зону смерти не трогает)
         if (IsMouseButtonPressed(MouseButton.Right))
-            blocks.RemoveAll(b => b.X == snapX && b.Y == snapY && b.W == GridSize && b.H == GridSize);
+            blocks.RemoveAll(b => b.Type == SOLID &&
+                                  mouseWorld.X >= b.X && mouseWorld.X < b.X + b.W &&
+                                  mouseWorld.Y >= b.Y && mouseWorld.Y < b.Y + b.H);
 
         if (IsKeyPressed(KeyboardKey.Enter) || IsKeyPressed(KeyboardKey.F1)) { SaveMap("map.json"); currentScreen = GameScreen.Menu; }
         if (IsKeyPressed(KeyboardKey.Escape)) { LoadMapOrCreateDefault("map.json"); currentScreen = GameScreen.Menu; }
@@ -559,22 +556,18 @@ static class Program
 
         BeginMode2D(cam);
         DrawGrid(editorCamPos);
-        
-        foreach (var b in blocks)
-        {
-            DrawRectangleRounded(new Rectangle(b.X, b.Y, b.W, b.H), 0.32f, 6, new Color(38, 49, 77, 255));
-            DrawRectangleRoundedLinesEx(new Rectangle(b.X, b.Y, b.W, b.H), 0.32f, 6, 2f, new Color(79, 107, 168, 255));
-        }
+        DrawBlocks(editorCamPos);
+        DrawGoal();
 
         DrawRectangleLinesEx(new Rectangle(snapX, snapY, GridSize, GridSize), 2f, new Color(120, 200, 255, 255));
         EndMode2D();
 
         DrawRectangle(0, 0, 420, 140, new Color(0, 0, 0, 180));
-        DrawTextEx(gameFont, "РЕДАКТОР КАРТ", new Vector2(16, 14), 24f, 1f, Color.White);
-        DrawTextEx(gameFont, "ЛКМ - ставить, ПКМ - удалять", new Vector2(16, 46), 18f, 1f, new Color(185, 198, 224, 255));
-        DrawTextEx(gameFont, "WASD - двигать камеру", new Vector2(16, 68), 18f, 1f, new Color(185, 198, 224, 255));
-        DrawTextEx(gameFont, "ENTER или F1 - СОХРАНИТЬ", new Vector2(16, 90), 18f, 1f, new Color(75, 224, 138, 255));
-        DrawTextEx(gameFont, "ESC - выйти без сохранения", new Vector2(16, 112), 18f, 1f, new Color(214, 58, 92, 255));
+        DrawTextEx(gameFont, Ui("РЕДАКТОР КАРТ", "MAP EDITOR"), new Vector2(16, 14), 24f, 1f, Color.White);
+        DrawTextEx(gameFont, Ui("ЛКМ - ставить, ПКМ - удалять", "LMB - place, RMB - remove"), new Vector2(16, 46), 18f, 1f, new Color(185, 198, 224, 255));
+        DrawTextEx(gameFont, Ui("WASD - двигать камеру", "WASD - move camera"), new Vector2(16, 68), 18f, 1f, new Color(185, 198, 224, 255));
+        DrawTextEx(gameFont, Ui("ENTER или F1 - СОХРАНИТЬ", "ENTER or F1 - SAVE"), new Vector2(16, 90), 18f, 1f, new Color(75, 224, 138, 255));
+        DrawTextEx(gameFont, Ui("ESC - выйти без сохранения", "ESC - exit without saving"), new Vector2(16, 112), 18f, 1f, new Color(214, 58, 92, 255));
 
         EndDrawing();
     }
@@ -644,7 +637,7 @@ static class Program
             };
             try {
                 File.WriteAllText(path, JsonSerializer.Serialize(defaultMap, new JsonSerializerOptions { WriteIndented = true }));
-            } catch {}
+            } catch (Exception ex) { Console.WriteLine("Ошибка создания карты: " + ex.Message); }
         }
 
         try
@@ -708,9 +701,12 @@ static class Program
 
         if (string.IsNullOrEmpty(fontPath)) { gameFont = GetFontDefault(); ownsGameFont = false; hasUnicodeFont = false; return; }
 
-        string allChars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 /()—.,!?АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя";
-        int[] codepoints = new int[allChars.Length];
-        for (int i = 0; i < allChars.Length; i++) codepoints[i] = allChars[i];
+        // Весь ASCII, кириллица и длинное тире
+        var list = new List<int>();
+        for (int c = 32; c <= 126; c++) list.Add(c);
+        for (int c = 0x0400; c <= 0x045F; c++) list.Add(c);
+        list.Add(0x2014);
+        int[] codepoints = list.ToArray();
 
         gameFont = LoadFontEx(fontPath, 32, codepoints, codepoints.Length);
         SetTextureFilter(gameFont.Texture, TextureFilter.Bilinear);
@@ -752,9 +748,11 @@ static class Program
             {
                 DrawRectangle((int)b.X, (int)b.Y, (int)b.W, (int)b.H, new Color(44, 8, 18, 255));
                 const int step = 24;
-                int sx = (int)MathF.Max(b.X, left - step), ex = (int)MathF.Min(b.X + b.W, right + step);
+                // Шипы привязаны к краю блока, а не к камере
+                int sx = (int)(b.X + MathF.Max(0, MathF.Floor((left - b.X) / step)) * step);
+                int ex = (int)MathF.Min(b.X + b.W, right + step);
                 var spike = new Color(214, 58, 92, 255);
-                for (int x = sx; x < ex; x += step) DrawTriangle(new Vector2(x, b.Y), new Vector2(x + step / 2f, b.Y - 15), new Vector2(x + step, b.Y), spike);
+                for (int x = sx; x < ex; x += step) DrawTriangle(new Vector2(x, b.Y), new Vector2(x + step, b.Y), new Vector2(x + step / 2f, b.Y - 15), spike);
                 DrawRectangle((int)b.X, (int)b.Y, (int)b.W, 4, new Color(255, 120, 150, 64));
             }
         }
@@ -765,7 +763,7 @@ static class Program
         var center = new Vector2(goalPos.X + goalSize.X / 2, goalPos.Y + goalSize.Y / 2);
         for (int i = 6; i >= 1; i--) DrawCircle((int)center.X, (int)center.Y, 110f * i / 6f, new Color(75, 224, 138, 7 * (7 - i)));
         DrawRectangle((int)(goalPos.X + 9), (int)goalPos.Y, 5, (int)goalSize.Y, new Color(201, 214, 240, 255));
-        DrawTriangle(new Vector2(goalPos.X + 14, goalPos.Y + 6), new Vector2(goalPos.X + goalSize.X, goalPos.Y + 28), new Vector2(goalPos.X + 14, goalPos.Y + 50), new Color(75, 224, 138, 255));
+        DrawTriangle(new Vector2(goalPos.X + 14, goalPos.Y + 6), new Vector2(goalPos.X + 14, goalPos.Y + 50), new Vector2(goalPos.X + goalSize.X, goalPos.Y + 28), new Color(75, 224, 138, 255));
     }
 
     static void DrawHook(Vector2 playerPos, Vector2 hookPos)
@@ -791,7 +789,8 @@ static class Program
         DrawCircle((int)(center.X - 4 + ex), (int)(center.Y - 3 + ey), 3f, eye);
         DrawCircle((int)(center.X + 4 + ex), (int)(center.Y - 3 + ey), 3f, eye);
 
-        Vector2 weaponDir = Vector2.Normalize(d);
+        // Atan2 не даёт NaN, даже если курсор точно в центре игрока
+        Vector2 weaponDir = new(MathF.Cos(a), MathF.Sin(a));
         if (currState.CurrentWeapon == WeaponType.Gun)
         {
             Vector2 gunPos = center + weaponDir * (r + 5);
@@ -801,7 +800,7 @@ static class Program
         else
         {
             float swingAngle = currState.AttackAnim > 0 ? (currState.AttackAnim * MathF.PI - MathF.PI/2) : 0;
-            float wAngle = MathF.Atan2(weaponDir.Y, weaponDir.X) + swingAngle;
+            float wAngle = a + swingAngle;
             Vector2 hammerPos = center + new Vector2(MathF.Cos(wAngle), MathF.Sin(wAngle)) * (r + 10);
             
             DrawLineEx(center, hammerPos, 6f, new Color(120, 80, 40, 255));
